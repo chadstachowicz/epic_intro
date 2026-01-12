@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EPIC Patient Lookup</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
+    body { font-family: 'DM Sans', sans-serif; }
+  </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-900">
+  <div class="container mx-auto px-4 py-12 max-w-2xl">
+    
+    <!-- Header -->
+    <div class="text-center mb-10">
+      <h1 class="text-4xl font-bold text-white mb-2">EPIC Patient Lookup</h1>
+      <p class="text-slate-400">Enter a FHIR Patient ID to retrieve patient details</p>
+    </div>
+
+    <!-- Search Form -->
+    <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700 shadow-xl mb-8">
+      <div class="flex gap-3">
+        <input 
+          type="text" 
+          id="patientId" 
+          placeholder="Enter FHIR Patient ID (e.g., erXuFYUfucBZaryVksYEcMg3)"
+          class="flex-1 px-4 py-3 bg-slate-900/50 border border-slate-600 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+        >
+        <button 
+          onclick="lookupPatient()"
+          id="searchBtn"
+          class="px-6 py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-xl transition-all duration-200 hover:shadow-lg hover:shadow-emerald-500/25 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          Search
+        </button>
+      </div>
+    </div>
+
+    <!-- Loading State -->
+    <div id="loading" class="hidden text-center py-12">
+      <div class="inline-block w-8 h-8 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin"></div>
+      <p class="text-slate-400 mt-4">Fetching patient data...</p>
+    </div>
+
+    <!-- Error State -->
+    <div id="error" class="hidden bg-red-500/10 border border-red-500/30 rounded-2xl p-6 text-red-400">
+      <p class="font-semibold mb-1">Error</p>
+      <p id="errorMessage"></p>
+    </div>
+
+    <!-- Patient Details -->
+    <div id="patientCard" class="hidden bg-slate-800/50 backdrop-blur-sm rounded-2xl border border-slate-700 shadow-xl overflow-hidden">
+      <div class="bg-gradient-to-r from-emerald-600 to-teal-600 px-6 py-4">
+        <h2 id="patientName" class="text-2xl font-bold text-white"></h2>
+        <p id="patientId-display" class="text-emerald-100 text-sm opacity-80"></p>
+      </div>
+      
+      <div class="p-6 space-y-4">
+        <div class="grid grid-cols-2 gap-4">
+          <div class="bg-slate-900/30 rounded-xl p-4">
+            <p class="text-slate-500 text-sm mb-1">Date of Birth</p>
+            <p id="patientDOB" class="text-white font-medium">—</p>
+          </div>
+          <div class="bg-slate-900/30 rounded-xl p-4">
+            <p class="text-slate-500 text-sm mb-1">Gender</p>
+            <p id="patientGender" class="text-white font-medium capitalize">—</p>
+          </div>
+        </div>
+
+        <div class="bg-slate-900/30 rounded-xl p-4">
+          <p class="text-slate-500 text-sm mb-1">Address</p>
+          <p id="patientAddress" class="text-white font-medium">—</p>
+        </div>
+
+        <div class="bg-slate-900/30 rounded-xl p-4">
+          <p class="text-slate-500 text-sm mb-1">Phone</p>
+          <p id="patientPhone" class="text-white font-medium">—</p>
+        </div>
+
+        <div class="bg-slate-900/30 rounded-xl p-4">
+          <p class="text-slate-500 text-sm mb-1">Identifiers</p>
+          <div id="patientIdentifiers" class="text-white font-medium">—</div>
+        </div>
+      </div>
+
+      <!-- Raw JSON Toggle -->
+      <div class="border-t border-slate-700 px-6 py-4">
+        <button 
+          onclick="toggleRawJson()"
+          class="text-slate-400 hover:text-white text-sm transition flex items-center gap-2"
+        >
+          <span id="jsonToggleText">Show Raw JSON</span>
+          <svg id="jsonToggleIcon" class="w-4 h-4 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+          </svg>
+        </button>
+        <pre id="rawJson" class="hidden mt-4 bg-slate-900 rounded-xl p-4 text-xs text-slate-300 overflow-x-auto max-h-96"></pre>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentPatientData = null;
+
+    async function lookupPatient() {
+      const patientId = document.getElementById('patientId').value.trim();
+      
+      if (!patientId) {
+        showError('Please enter a Patient ID');
+        return;
+      }
+
+      // Reset UI
+      hideAll();
+      document.getElementById('loading').classList.remove('hidden');
+      document.getElementById('searchBtn').disabled = true;
+
+      try {
+        const response = await fetch('/api/patient', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ patientId })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.error || 'Failed to fetch patient');
+        }
+
+        currentPatientData = data;
+        displayPatient(data);
+      } catch (error) {
+        showError(error.message);
+      } finally {
+        document.getElementById('loading').classList.add('hidden');
+        document.getElementById('searchBtn').disabled = false;
+      }
+    }
+
+    function displayPatient(patient) {
+      // Name
+      const name = patient.name?.[0];
+      const fullName = name 
+        ? `${name.given?.join(' ') || ''} ${name.family || ''}`.trim()
+        : 'Unknown';
+      document.getElementById('patientName').textContent = fullName;
+      
+      // ID
+      document.getElementById('patientId-display').textContent = `ID: ${patient.id}`;
+      
+      // DOB
+      document.getElementById('patientDOB').textContent = patient.birthDate || '—';
+      
+      // Gender
+      document.getElementById('patientGender').textContent = patient.gender || '—';
+      
+      // Address
+      const addr = patient.address?.[0];
+      const address = addr 
+        ? [addr.line?.join(', '), addr.city, addr.state, addr.postalCode].filter(Boolean).join(', ')
+        : '—';
+      document.getElementById('patientAddress').textContent = address;
+      
+      // Phone
+      const phone = patient.telecom?.find(t => t.system === 'phone');
+      document.getElementById('patientPhone').textContent = phone?.value || '—';
+      
+      // Identifiers
+      const identifiersEl = document.getElementById('patientIdentifiers');
+      if (patient.identifier?.length) {
+        identifiersEl.innerHTML = patient.identifier
+          .slice(0, 5)
+          .map(id => `<div class="text-sm"><span class="text-slate-500">${id.type?.text || id.system || 'ID'}:</span> ${id.value}</div>`)
+          .join('');
+      } else {
+        identifiersEl.textContent = '—';
+      }
+
+      // Raw JSON
+      document.getElementById('rawJson').textContent = JSON.stringify(patient, null, 2);
+      
+      document.getElementById('patientCard').classList.remove('hidden');
+    }
+
+    function showError(message) {
+      hideAll();
+      document.getElementById('errorMessage').textContent = message;
+      document.getElementById('error').classList.remove('hidden');
+    }
+
+    function hideAll() {
+      document.getElementById('loading').classList.add('hidden');
+      document.getElementById('error').classList.add('hidden');
+      document.getElementById('patientCard').classList.add('hidden');
+      document.getElementById('rawJson').classList.add('hidden');
+      document.getElementById('jsonToggleText').textContent = 'Show Raw JSON';
+      document.getElementById('jsonToggleIcon').style.transform = '';
+    }
+
+    function toggleRawJson() {
+      const rawJson = document.getElementById('rawJson');
+      const toggleText = document.getElementById('jsonToggleText');
+      const toggleIcon = document.getElementById('jsonToggleIcon');
+      
+      if (rawJson.classList.contains('hidden')) {
+        rawJson.classList.remove('hidden');
+        toggleText.textContent = 'Hide Raw JSON';
+        toggleIcon.style.transform = 'rotate(180deg)';
+      } else {
+        rawJson.classList.add('hidden');
+        toggleText.textContent = 'Show Raw JSON';
+        toggleIcon.style.transform = '';
+      }
+    }
+
+    // Allow Enter key to trigger search
+    document.getElementById('patientId').addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') lookupPatient();
+    });
+  </script>
+</body>
+</html>
